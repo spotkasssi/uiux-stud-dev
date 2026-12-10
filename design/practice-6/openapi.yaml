@@ -1,0 +1,229 @@
+openapi: 3.0.3
+info:
+  title: Сверка API
+  version: 1.0.0
+  description: >-
+    Проект контракта для сверки текста резюме с требованиями конкретной вакансии.
+    Основан на handoff/README.md и handoff/static/js/app.js (практика 5).
+    Серверная реализация пока отсутствует.
+paths:
+  /api/v1/resumes/compare:
+    post:
+      operationId: compareResume
+      summary: Сверить резюме с вакансией
+      description: >-
+        Принимает текст резюме и описание вакансии (одно требование на строку).
+        Возвращает результат по каждому непустому требованию, цитаты из резюме,
+        количество совпадений по статусам, индекс текстового совпадения и источник
+        описания. Ссылка на вакансию не заменяет описание и не загружается сервером.
+        Файлы обрабатываются отдельно на стороне интерфейса: TXT читается браузером,
+        из PDF/DOCX пользователь копирует текст вручную. В этот запрос файл не входит.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompareRequest'
+            examples:
+              normal:
+                summary: Сверка без частичных совпадений
+                value:
+                  cv: 'Python, FastAPI, Docker.'
+                  job: "Python\nLinux"
+              uncertain:
+                summary: Сверка с частичным совпадением
+                value:
+                  cv: 'Python, FastAPI, Docker.'
+                  job: "Python\nPython и Django\nLinux"
+                  url: null
+      responses:
+        '200':
+          description: >-
+            Сверка выполнена. При counts.check > 0 интерфейс показывает предупреждение
+            о частичных совпадениях (low-confidence), иначе обычный результат (result).
+            Отсутствие совпадений само по себе не является ошибкой.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompareResponse'
+              examples:
+                normal:
+                  summary: Обычный результат
+                  value:
+                    rows:
+                      - name: Python
+                        status: 'yes'
+                        quote: 'Python, FastAPI, Docker.'
+                        note: 'Найдено точное совпадение в тексте резюме.'
+                      - name: Linux
+                        status: 'no'
+                        quote: ''
+                        note: 'Совпадение не найдено. Это не означает отсутствие опыта.'
+                    fit: 50
+                    counts: {'yes': 1, check: 0, 'no': 1}
+                    origin: 'Описание введено пользователем.'
+                uncertain:
+                  summary: Результат с частичным совпадением
+                  value:
+                    rows:
+                      - name: Python
+                        status: 'yes'
+                        quote: 'Python, FastAPI, Docker.'
+                        note: 'Найдено точное совпадение в тексте резюме.'
+                      - name: Python и Django
+                        status: check
+                        quote: 'Python, FastAPI, Docker.'
+                        note: 'Есть частичное совпадение. Проверь формулировку опыта.'
+                      - name: Linux
+                        status: 'no'
+                        quote: ''
+                        note: 'Совпадение не найдено. Это не означает отсутствие опыта.'
+                    fit: 50
+                    counts: {'yes': 1, check: 1, 'no': 1}
+                    origin: 'Описание введено пользователем.'
+        '422':
+          description: >-
+            Обязательное поле отсутствует, имеет неверный тип, пусто после удаления
+            пробелов либо указана некорректная ссылка. Сверка не запускается.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                emptyCv:
+                  summary: Нет текста резюме
+                  value:
+                    code: EMPTY_CV
+                    message: 'Вставь текст резюме: из PDF/DOCX его нужно скопировать; TXT читается автоматически.'
+                    field: cv
+                    retryable: false
+                emptyJob:
+                  summary: Нет описания вакансии (например, job равно пустой строке)
+                  value:
+                    code: EMPTY_VACANCY
+                    message: 'Вставь описание выбранной вакансии или заполни пример.'
+                    field: job
+                    retryable: false
+                invalidUrl:
+                  summary: Некорректная ссылка
+                  value:
+                    code: INVALID_URL
+                    message: 'Введи корректную HTTPS-ссылку или оставь поле пустым.'
+                    field: url
+                    retryable: false
+                invalidRequest:
+                  summary: Нарушена структура запроса
+                  value:
+                    code: INVALID_REQUEST
+                    message: 'Проверь тело запроса и типы полей.'
+                    retryable: false
+        '500':
+          description: Внутренняя ошибка сервиса сверки; можно повторить запрос.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: ANALYSIS_FAILED
+                message: 'Сервис анализа не ответил. Данные сохранены. Повтори попытку.'
+                retryable: true
+components:
+  schemas:
+    CompareRequest:
+      type: object
+      required: [cv, job]
+      properties:
+        cv:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Текст резюме, непустой после удаления пробельных символов по краям.
+        job:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Описание вакансии. Одна непустая строка соответствует одному требованию; пустые строки пропускаются.
+        url:
+          type: string
+          nullable: true
+          default: null
+          description: >-
+            Необязательная корректная HTTPS-ссылка на вакансию либо null.
+            Пустое поле интерфейса передаётся как null или пропускается.
+            Сервер не скачивает описание по ссылке.
+          pattern: '^https://[^\s]+$'
+          example: 'https://hh.ru/vacancy/139715357'
+    Requirement:
+      type: object
+      required: [name, status, quote, note]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Требование из описания вакансии.
+        status:
+          type: string
+          enum: ['yes', check, 'no']
+          description: 'yes — Есть; check — Проверьте; no — Нет.'
+        quote:
+          type: string
+          description: Дословная строка из cv при точном или частичном совпадении; пустая строка при no.
+        note:
+          type: string
+          description: Пояснение результата проверки.
+    Counts:
+      type: object
+      required: ['yes', check, 'no']
+      properties:
+        'yes':
+          type: integer
+          minimum: 0
+        check:
+          type: integer
+          minimum: 0
+        'no':
+          type: integer
+          minimum: 0
+    CompareResponse:
+      type: object
+      required: [rows, fit, counts, origin]
+      properties:
+        rows:
+          type: array
+          minItems: 1
+          description: Результаты всех непустых требований в исходном порядке.
+          items:
+            $ref: '#/components/schemas/Requirement'
+        fit:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: >-
+            round(100 * (yes + 0.5 * check) / total), округление до ближайшего
+            целого (0.5 вверх). Это индекс текстового совпадения, а не вероятность
+            трудоустройства или уверенность ML. При пустом наборе оценка не вычисляется.
+        counts:
+          $ref: '#/components/schemas/Counts'
+        origin:
+          type: string
+          description: >-
+            Метка источника описания: введено пользователем или учебный пример.
+            Сумма counts.yes, counts.check и counts.no равна количеству rows.
+    ErrorResponse:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code:
+          type: string
+          enum: [EMPTY_CV, EMPTY_VACANCY, INVALID_URL, INVALID_REQUEST, ANALYSIS_FAILED]
+          description: Машиночитаемый код ошибки.
+        message:
+          type: string
+          description: Сообщение для пользователя.
+        field:
+          type: string
+          enum: [cv, job, url]
+          description: Поле с ошибкой, если применимо.
+        retryable:
+          type: boolean
+          description: Можно ли повторить запрос без исправления входных данных.
