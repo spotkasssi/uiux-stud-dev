@@ -1,0 +1,29 @@
+digraph userflow {
+  graph [rankdir=TB, bgcolor="white", pad="0.35", nodesep="0.38", ranksep="0.55", fontname="DejaVu Sans", label="СВЕРКА — основной пользовательский сценарий", labelloc=t, fontsize=22, fontcolor="#172723"];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=12, color="#c6d6d1", fillcolor="#f4f8f6", fontcolor="#173129", margin="0.16,0.12"];
+  edge [fontname="DejaVu Sans", fontsize=10, color="#49685d", arrowsize=.75, fontcolor="#32564a"];
+  start [label="Главная страница\nПерейти к сверке", fillcolor="#d8f6e2"];
+  cv [label="Ввод резюме\nТекст или TXT; PDF/DOCX — вручную"];
+  vacancy [label="Ввод вакансии\nТекст требований; ссылка hh.ru — справочно"];
+  check [label="Данные заполнены?", shape=diamond, fillcolor="#fff3d4"];
+  validation [label="Подсказка об ошибке\nИсправить ввод", fillcolor="#ffe9e5"];
+  load [label="Ожидание\nИндикатор обработки", fillcolor="#e2f0ff"];
+  available [label="Сверка выполнена?", shape=diamond, fillcolor="#fff3d4"];
+  fail [label="Ошибка обработки\nДанные сохранены, повторить", fillcolor="#ffe9e5"];
+  result [label="Результат\nИндекс 0–100 + статусы требований\nЦитаты из резюме", fillcolor="#d8f6e2"];
+  uncertain [label="Частичное совпадение?", shape=diamond, fillcolor="#fff3d4"];
+  inspect [label="Проверьте требование\nУточнить опыт / поправить текст"];
+  finish [label="Проверить выводы\nПри необходимости повторить сверку", fillcolor="#d8f6e2"];
+  start -> cv -> vacancy -> check;
+  check -> validation [label="Нет"];
+  validation -> cv [label="Исправить"];
+  check -> load [label="Да"];
+  load -> available;
+  available -> fail [label="Нет"];
+  fail -> load [label="Повторить"];
+  available -> result [label="Да"];
+  result -> uncertain;
+  uncertain -> inspect [label="Да"];
+  uncertain -> finish [label="Нет"];
+  inspect -> finish;
+}
